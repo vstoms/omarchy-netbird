@@ -30,6 +30,7 @@ Item {
   property string ip: ""
   property string fqdn: ""
   property string profileName: "default"
+  property string quantumResistanceStatus: "Unknown"
   property bool managementConnected: false
   property bool signalConnected: false
   property int peerTotal: 0
@@ -112,6 +113,7 @@ Item {
     cliVersion = ""
     daemonVersion = ""
     versionMismatch = false
+    quantumResistanceStatus = "Unknown"
     ip = ""
     fqdn = ""
     managementConnected = false
@@ -155,6 +157,7 @@ Item {
     ip = parsed.ip
     fqdn = parsed.fqdn
     profileName = parsed.profileName
+    quantumResistanceStatus = parsed.quantumResistanceStatus
     managementConnected = parsed.managementConnected
     signalConnected = parsed.signalConnected
     peerTotal = parsed.peerTotal

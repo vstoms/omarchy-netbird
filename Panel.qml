@@ -602,6 +602,8 @@ Panel {
             StatusValue { text: netbird.fqdn || "—" }
             StatusLabel { text: "Profile" }
             StatusValue { text: netbird.profileName || "default" }
+            StatusLabel { text: "Quantum resistance" }
+            StatusValue { text: netbird.quantumResistanceStatus }
             StatusLabel { text: "Management" }
             StatusValue {
               text: netbird.managementConnected ? "Connected" : "Disconnected"

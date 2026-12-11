@@ -60,6 +60,32 @@ assert.strictEqual(parsed.ip, "100.85.118.182")
 assert.strictEqual(Model.formatLatency(1.5), "1.5 ms")
 assert.strictEqual(Model.formatLatency(-1), "")
 
+// Client-wide quantum-resistance mode is distinct from per-peer protection.
+const quantumCases = [
+  [{}, "Unknown"],
+  [{ quantumResistance: false }, "Off"],
+  [{ mlkemEnabled: false, mlkemStrict: true, quantumResistance: false }, "Off"],
+  [{ quantumResistance: true, quantumResistancePermissive: false }, "Strict (Rosenpass)"],
+  [{ quantumResistance: true, quantumResistancePermissive: true }, "Permissive (Rosenpass)"],
+  [{ mlkemEnabled: false, quantumResistance: true }, "Strict (Rosenpass)"],
+  [{ mlkemEnabled: true, mlkemStrict: false, quantumResistance: false }, "Permissive (ML-KEM)"],
+  [{ mlkemEnabled: true, mlkemStrict: true }, "Strict (ML-KEM)"],
+  [{ mlkemEnabled: true, mlkemStrict: false, quantumResistance: true }, "Permissive (ML-KEM)"]
+]
+for (const [settings, expected] of quantumCases) {
+  assert.strictEqual(Model.quantumResistanceStatus(settings), expected)
+  const status = Model.parseStatus(JSON.stringify(settings))
+  assert.strictEqual(status.ok, true)
+  assert.strictEqual(status.quantumResistanceStatus, expected)
+}
+const mixedProtection = Model.parseStatus(JSON.stringify({
+  mlkemEnabled: true,
+  mlkemStrict: false,
+  peers: { details: [{ quantumResistance: true }, { quantumResistance: false }] }
+}))
+assert.strictEqual(mixedProtection.quantumResistanceStatus, "Permissive (ML-KEM)")
+assert.deepStrictEqual(mixedProtection.peers.map(p => p.quantumResistance), [true, false])
+
 // Peers sort connected → connecting → idle → disconnected.
 assert.deepStrictEqual(parsed.peers.map(p => p.name), ["nas", "busy", "offline"])
 assert.strictEqual(parsed.peers[0].latencyMs, 1.5)

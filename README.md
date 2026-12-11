@@ -142,6 +142,12 @@ When the daemon socket is unavailable, `netbird status` does not fail — it ret
 
 If the CLI and daemon report different versions, the panel says so; that mismatch is a common cause of odd behaviour after an update.
 
+## Quantum resistance
+
+The main status section shows **Quantum resistance** as **Off**, **Permissive**, or **Strict**, with the active mechanism (**ML-KEM** or legacy **Rosenpass**). Clients that do not report these settings show **Unknown**. This uses the existing status poll and does not change NetBird settings.
+
+This is the client-wide mode, not a guarantee that every connection is protected. Expand a peer to see **Quantum resistance: Enabled** when NetBird reports protection for that connection. In permissive mode, unprotected connections can still be allowed.
+
 ## Peer detail
 
 Press `d` (or use the row's chevron) to expand a peer. The detail block explains the connection rather than just naming it:

@@ -152,6 +152,20 @@ function versionMismatch(cliVersion, daemonVersion) {
   return cli !== daemon
 }
 
+// These are client-wide settings, not proof that every peer is protected.
+// The top-level quantumResistance fields describe legacy Rosenpass only;
+// ML-KEM takes precedence when both mechanisms are enabled.
+function quantumResistanceStatus(data) {
+  if (data.mlkemEnabled === true)
+    return (data.mlkemStrict === true ? "Strict" : "Permissive") + " (ML-KEM)"
+  if (data.quantumResistance === true)
+    return (data.quantumResistancePermissive === true ? "Permissive" : "Strict") + " (Rosenpass)"
+  // Older payloads may not report either mechanism. Do not invent an Off
+  // state when the daemon has provided no information about protection.
+  if (data.mlkemEnabled === false || data.quantumResistance === false) return "Off"
+  return "Unknown"
+}
+
 function parseStatus(raw) {
   var text = String(raw || "").trim()
   if (text === "") return { ok: false, message: "Disconnected" }
@@ -199,6 +213,7 @@ function parseStatus(raw) {
       ip: stripCidr(data.netbirdIp),
       fqdn: String(data.fqdn || ""),
       profileName: String(data.profileName || "default"),
+      quantumResistanceStatus: quantumResistanceStatus(data),
       peers: peers,
       peerTotal: data.peers && Number.isFinite(Number(data.peers.total)) ? Number(data.peers.total) : peers.length,
       peerConnected: data.peers && Number.isFinite(Number(data.peers.connected))
@@ -497,6 +512,7 @@ if (typeof module !== "undefined") {
     peerState: peerState,
     normalizePeer: normalizePeer,
     parseStatus: parseStatus,
+    quantumResistanceStatus: quantumResistanceStatus,
     formatLatency: formatLatency,
     formatBytes: formatBytes,
     formatRelativeTime: formatRelativeTime,
