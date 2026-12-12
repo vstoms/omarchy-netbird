@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Pin favorite peers and combine favorites with connection filters and search.
 - Show the client-wide quantum-resistance mode (Off, Permissive, or Strict)
   and active mechanism (ML-KEM or Rosenpass) in the main status section.
 

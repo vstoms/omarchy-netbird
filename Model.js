@@ -484,17 +484,42 @@ function matchesPeerQuery(peer, query) {
   return true
 }
 
-function filterPeers(peers, query, includeDisconnected) {
+function favoriteKey(peer) {
+  return peer ? peer.publicKey || peer.key || "" : ""
+}
+
+function toggleFavorite(keys, peer) {
+  var key = favoriteKey(peer)
+  if (!key) return keys
+  return keys.indexOf(key) < 0 ? keys.concat([key]) : keys.filter(function(k) { return k !== key })
+}
+
+function matchesPeerFilter(peer, filter) {
+  switch (filter) {
+    case "Connected": return peer.connected
+    case "Offline": return !peer.connected && !peer.connecting
+    case "Direct": return peer.connected && peer.connectionType.toLowerCase() === "p2p"
+    case "Relayed": return peer.connected && peer.connectionType.toLowerCase() === "relayed"
+    default: return true
+  }
+}
+
+function filterPeers(peers, query, includeDisconnected, filter, favorites, favoritesOnly) {
   var list = Array.isArray(peers) ? peers : []
+  var keys = Array.isArray(favorites) ? favorites : []
+  var pinned = []
   var result = []
   for (var i = 0; i < list.length; i++) {
     var peer = list[i]
     // "Connecting" is an active transition, not an offline peer. Hiding
     // disconnected peers should still leave an in-progress handshake visible.
     if (includeDisconnected === false && !peer.connected && !peer.connecting) continue
-    if (matchesPeerQuery(peer, query)) result.push(peer)
+    if (!matchesPeerFilter(peer, filter) || !matchesPeerQuery(peer, query)) continue
+    var key = favoriteKey(peer)
+    if (key && keys.indexOf(key) !== -1) pinned.push(peer)
+    else if (!favoritesOnly) result.push(peer)
   }
-  return result
+  return pinned.concat(result)
 }
 
 if (typeof module !== "undefined") {
@@ -520,6 +545,8 @@ if (typeof module !== "undefined") {
     candidatePair: candidatePair,
     connectionSummary: connectionSummary,
     matchesPeerQuery: matchesPeerQuery,
+    favoriteKey: favoriteKey,
+    toggleFavorite: toggleFavorite,
     filterPeers: filterPeers,
     relayName: relayName,
     normalizeRelays: normalizeRelays,

@@ -15,6 +15,7 @@ A native [Omarchy](https://omarchy.org/) bar plugin for [NetBird](https://netbir
 - NetBird IP, profile, management, signal, and relay status
 - Select and deselect networks and resources (routes)
 - Connected, connecting, and disconnected peer list
+- Pinned favorite peers and quick filters for connection status and type
 - Peer search by name, IP, connection type, or routed subnet
 - Per-peer detail: why a peer is relayed, handshake age, traffic, and routes
 - Copy peer IP addresses or names
@@ -30,7 +31,7 @@ A native [Omarchy](https://omarchy.org/) bar plugin for [NetBird](https://netbir
 - `netbird` installed, configured, and available on `PATH`
 - `wl-copy` for clipboard actions (included with Omarchy)
 
-The plugin does not install packages, create services, request elevated privileges, or overwrite user configuration. It runs `netbird status --json`, `netbird up`, and `netbird down` as the logged-in user. SSH and ping actions open in Omarchy's configured terminal.
+The plugin does not install packages, create services, request elevated privileges, or change NetBird configuration. Starring a peer saves its public key (or its hostname or IP when unavailable) in the Omarchy widget settings. It runs `netbird status --json`, `netbird up`, and `netbird down` as the logged-in user. SSH and ping actions open in Omarchy's configured terminal.
 
 Pre-authentication is optional. If NetBird needs credentials, open the panel and choose **Log in**; the plugin starts the device login, opens the verification page, and shows the code. You can still authenticate manually if preferred:
 
@@ -84,6 +85,10 @@ With the panel open:
 - `j` / `k` or arrows: move
 - `enter` / `space`: toggle NetBird, toggle the selected network, or copy the selected peer IP
 - `w`: select/deselect the highlighted network
+- `g`: jump to the peer filters
+- `f`: star or unstar the highlighted peer
+- `Shift+F`: toggle favorites only
+- `1`–`5`: select a visible peer filter from left to right
 - `d`: show or hide details for the selected peer
 - `/`: search peers (`esc` clears and leaves the field)
 - `e`: expand or collapse the relay list
@@ -148,6 +153,14 @@ The main status section shows **Quantum resistance** as **Off**, **Permissive**,
 
 This is the client-wide mode, not a guarantee that every connection is protected. Expand a peer to see **Quantum resistance: Enabled** when NetBird reports protection for that connection. In permissive mode, unprotected connections can still be allowed.
 
+## Favorites and quick filters
+
+Click the star on a peer to pin it above the other peers. Click it again to unpin it. Favorites survive panel and shell restarts.
+
+The star beside **All** limits the list to favorites. Combine it with **Connected**, **Offline**, **Direct**, or **Relayed** and a search term. For example, choose the star and **Relayed** to see which favorites are using a relay. **All** clears the connection filter and leaves the star and search unchanged.
+
+Connecting peers appear under **All**. **Offline** includes idle and disconnected peers. Setting `showDisconnectedPeers` to `false` hides those peers, including favorites, and removes the **Offline** button. Filters and search reset when the panel reopens.
+
 ## Peer detail
 
 Press `d` (or use the row's chevron) to expand a peer. The detail block explains the connection rather than just naming it:
@@ -175,6 +188,7 @@ Peers that are mid-handshake are shown in a distinct "connecting" state rather t
 ## IPC
 
 ```bash
+omarchy-shell vstoms.netbird openPeers
 omarchy-shell vstoms.netbird status
 omarchy-shell vstoms.netbird refresh
 omarchy-shell vstoms.netbird up

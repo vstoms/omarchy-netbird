@@ -183,6 +183,32 @@ const connectingPeer = Model.normalizePeer({ fqdn: "busy.example.net", status: "
 assert.strictEqual(Model.filterPeers([connectingPeer], "", false).length, 1)
 assert.strictEqual(Model.filterPeers(null, "x", true).length, 0)
 
+// Favorites follow a peer across renames and fall back to its row key on older clients.
+const offline = pool[2]
+const pinned = Model.toggleFavorite([], detailed)
+const favorites = Model.toggleFavorite(pinned, offline)
+assert.deepStrictEqual(pinned, ["KEY123"])
+assert.deepStrictEqual(favorites, ["KEY123", offline.key])
+assert.deepStrictEqual(Model.toggleFavorite(favorites, offline), pinned)
+assert.deepStrictEqual(Model.toggleFavorite([], neverShook), [])
+const renamed = Model.normalizePeer({ fqdn: "new.example.net", publicKey: "KEY123" })
+assert.deepStrictEqual(Model.filterPeers([renamed], "", true, "All", pinned, true), [renamed])
+
+// Preserve the input order within each group and intersect filters with search.
+const mixed = [direct, detailed, connectingPeer, offline]
+const filtered = (filter, only = false, query = "", showOffline = true) =>
+  Model.filterPeers(mixed, query, showOffline, filter, favorites, only)
+assert.deepStrictEqual(filtered("All"), [detailed, offline, direct, connectingPeer])
+assert.deepStrictEqual(filtered("All", true), [detailed, offline])
+assert.deepStrictEqual(filtered("All", true, "", false), [detailed])
+assert.deepStrictEqual(filtered("Connected"), [detailed, direct])
+assert.deepStrictEqual(filtered("Offline"), [offline])
+assert.deepStrictEqual(filtered("Direct"), [direct])
+assert.deepStrictEqual(filtered("Direct", true), [])
+assert.deepStrictEqual(filtered("Relayed", true, "nas"), [detailed])
+assert.deepStrictEqual(filtered("Relayed", true, "off"), [])
+assert.deepStrictEqual(Model.filterPeers(mixed, "", true, "All", [], true), [])
+
 // Relays: unavailable ones sort first so failures are visible without scrolling.
 assert.strictEqual(parsed.relayTotal, 3)
 assert.strictEqual(parsed.relayAvailable, 2)

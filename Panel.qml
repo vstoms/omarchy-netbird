@@ -20,6 +20,15 @@ Panel {
   property bool relaysExpanded: false
   property string searchQuery: ""
   property bool searchActive: false
+  property bool favoritesOnly: false
+  property string peerFilter: "All"
+  property var previousPeers: []
+  property bool favoriteSaveFailed: false
+  readonly property var favoriteKeys: settings && Array.isArray(settings.favoritePeers) ? settings.favoritePeers : []
+  readonly property var peerFilters: showDisconnected
+    ? ["All", "Connected", "Offline", "Direct", "Relayed"]
+    : ["All", "Connected", "Direct", "Relayed"]
+  onShowDisconnectedChanged: if (!showDisconnected && peerFilter === "Offline") peerFilter = "All"
   // "2 minutes ago" has to keep counting while the panel sits open, so the
   // reference clock ticks independently of the status poll.
   property double nowMs: Date.now()
@@ -75,7 +84,31 @@ Panel {
   }
 
   function filteredPeers() {
-    return Model.filterPeers(netbird.peers, searchQuery, showDisconnected)
+    return Model.filterPeers(netbird.peers, searchQuery, showDisconnected, peerFilter, favoriteKeys, favoritesOnly)
+  }
+
+  function toggleFavorite(peer) {
+    if (!Model.favoriteKey(peer)) return
+    var entry = Object.assign({}, settings, { favoritePeers: Model.toggleFavorite(favoriteKeys, peer) })
+    favoriteSaveFailed = !bar || !bar.shell || typeof bar.shell.updateEntryInline !== "function"
+      || !bar.shell.updateEntryInline(moduleName, entry)
+  }
+
+  function applyFilter(choice) {
+    if (choice === "Favorites") favoritesOnly = !favoritesOnly
+    else peerFilter = choice
+    focusPeers()
+  }
+
+  function focusPeers() {
+    if (visiblePeers.length) setPeerCursor(0)
+    Qt.callLater(function() {
+      keyCatcher.forceActiveFocus()
+      if (peersSection && peersSection.visible) {
+        var point = peersSection.mapToItem(panelFlick.contentItem, 0, 0)
+        panelFlick.contentY = Math.max(0, Math.min(point.y, panelFlick.contentHeight - panelFlick.height))
+      }
+    })
   }
 
   function openSearch() {
@@ -273,6 +306,8 @@ Panel {
   onOpenedChanged: if (opened) {
     cursorActive = false
     focusSection = "header"
+    peerFilter = "All"
+    favoritesOnly = false
     searchQuery = ""
     searchActive = false
     expandedPeerKey = ""
@@ -286,7 +321,22 @@ Panel {
     if (showNetworks) netbird.refreshNetworks()
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
-  onVisiblePeersChanged: ensureCursor()
+  onVisiblePeersChanged: {
+    // Pinning a peer or receiving a status update can reorder the entire list.
+    var key = Model.favoriteKey(previousPeers[peerIndex])
+    previousPeers = visiblePeers
+    if (key && focusSection === "peers") {
+      for (let i = 0; i < visiblePeers.length; i++) {
+        if (Model.favoriteKey(visiblePeers[i]) !== key) continue
+        if (peerIndex !== i) {
+          peerIndex = i
+          Qt.callLater(root.scrollSelectedIntoView)
+        }
+        break
+      }
+    }
+    ensureCursor()
+  }
   onVisibleNetworksChanged: ensureCursor()
 
   Service {
@@ -305,6 +355,10 @@ Panel {
   IpcHandler {
     target: root.ipcTarget
     function open(): void { root.open() }
+    function openPeers(): void {
+      root.open()
+      root.focusPeers()
+    }
     function close(): void { root.close() }
     function show(): void { root.open() }
     function hide(): void { root.close() }
@@ -389,6 +443,11 @@ Panel {
           netbird.toggleNetwork(root.selectedNetwork())
         else if (t === "e" || t === "E") root.relaysExpanded = !root.relaysExpanded
         else if (t === "d" || t === "D") root.toggleDetails(root.selectedPeer())
+        else if (t === "f" && root.focusSection === "peers") root.toggleFavorite(root.selectedPeer())
+        else if (t === "g") root.focusPeers()
+        else if (t === "F") root.applyFilter("Favorites")
+        else if (/^[1-5]$/.test(t) && Number(t) <= root.peerFilters.length)
+          root.applyFilter(root.peerFilters[Number(t) - 1])
         else if (t === "/") root.openSearch()
       }
 
@@ -774,6 +833,7 @@ Panel {
           }
 
           Column {
+            id: peersSection
             visible: netbird.installed && netbird.active
             width: parent.width
             spacing: Style.space(10)
@@ -797,7 +857,7 @@ Panel {
 
                 Text {
                   textFormat: Text.PlainText
-                  visible: root.searchQuery !== ""
+                  visible: root.searchQuery !== "" || root.favoritesOnly || root.peerFilter !== "All"
                   text: root.visiblePeers.length + " of " + netbird.peers.length
                   color: root.dim
                   font.family: root.fontFamily
@@ -821,6 +881,45 @@ Panel {
                   onClicked: root.openAdmin()
                 }
               }
+            }
+
+            Flow {
+              width: parent.width
+              spacing: Style.space(3)
+
+              PanelActionButton {
+                iconText: root.favoritesOnly ? "󰓎" : "󰓒"
+                tooltipText: "Favorites only  (Shift+F)"
+                outlined: root.favoritesOnly
+                foreground: root.foreground
+                fontFamily: root.fontFamily
+                onClicked: root.applyFilter("Favorites")
+              }
+              Repeater {
+                model: root.peerFilters
+                Button {
+                  required property string modelData
+                  required property int index
+                  text: modelData
+                  tooltipText: modelData + "  (" + (index + 1) + ")"
+                  selected: root.peerFilter === modelData
+                  foreground: root.foreground
+                  fontFamily: root.fontFamily
+                  fontSize: Style.font.caption
+                  horizontalPadding: Style.space(5)
+                  verticalPadding: Style.space(4)
+                  onClicked: root.applyFilter(modelData)
+                }
+              }
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              visible: root.favoriteSaveFailed
+              text: "Could not save favorites in Omarchy."
+              color: root.urgent
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
             }
 
             TextField {
@@ -856,7 +955,9 @@ Panel {
               textFormat: Text.PlainText
               visible: root.visiblePeers.length === 0
               width: parent.width
-              text: root.searchQuery !== "" ? "No peers match \"" + root.searchQuery + "\"." : "No peers found."
+              text: root.favoritesOnly && root.favoriteKeys.length === 0 ? "Star a peer to add it to favorites."
+                : root.favoritesOnly || root.peerFilter !== "All" ? "No peers match these filters."
+                : root.searchQuery !== "" ? "No peers match \"" + root.searchQuery + "\"." : "No peers found."
               color: root.dim
               font.family: root.fontFamily
               font.pixelSize: Style.font.body
@@ -1124,6 +1225,19 @@ Panel {
           id: actionRow
           spacing: Style.space(2)
           Layout.alignment: Qt.AlignVCenter
+          PanelActionButton {
+            readonly property string peerKey: Model.favoriteKey(peerRow.peer)
+            readonly property bool favorite: root.favoriteKeys.indexOf(peerKey) !== -1
+            enabled: peerKey !== ""
+            iconText: favorite ? "󰓎" : "󰓒"
+            tooltipText: favorite ? "Remove favorite  (f)" : "Add favorite  (f)"
+            foreground: favorite ? root.foreground : root.dim
+            fontFamily: root.fontFamily
+            onClicked: {
+              root.setPeerCursor(peerRow.rowIndex)
+              root.toggleFavorite(peerRow.peer)
+            }
+          }
           PanelActionButton {
             iconText: peerRow.expanded ? "󰅃" : "󰅀"
             tooltipText: peerRow.expanded ? "Hide details  (d)" : "Show details  (d)"
