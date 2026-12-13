@@ -13,7 +13,8 @@ Panel {
   ipcTarget: "vstoms.netbird"
   manageIpc: false
 
-  property int peerIndex: 0
+  property string selectedPeerKey: ""
+  readonly property int peerIndex: Model.peerIndexForKey(visiblePeers, selectedPeerKey)
   property int networkIndex: 0
   property bool cursorActive: false
   property string focusSection: "header"
@@ -22,7 +23,6 @@ Panel {
   property bool searchActive: false
   property bool favoritesOnly: false
   property string peerFilter: "All"
-  property var previousPeers: []
   property bool favoriteSaveFailed: false
   readonly property var favoriteKeys: settings && Array.isArray(settings.favoritePeers) ? settings.favoritePeers : []
   readonly property var peerFilters: showDisconnected
@@ -34,6 +34,7 @@ Panel {
   property double nowMs: Date.now()
   // Which peer row is showing its detail block, by stable peer key.
   property string expandedPeerKey: ""
+  property string expandedNetworkId: ""
 
   readonly property color foreground: bar ? bar.foreground : Color.foreground
   readonly property color urgent: bar ? bar.urgent : Color.urgent
@@ -101,7 +102,7 @@ Panel {
   }
 
   function focusPeers() {
-    if (visiblePeers.length) setPeerCursor(0)
+    setPeerCursor(0)
     Qt.callLater(function() {
       keyCatcher.forceActiveFocus()
       if (peersSection && peersSection.visible) {
@@ -135,8 +136,13 @@ Panel {
   }
 
   function selectedPeer() {
-    if (visiblePeers.length === 0) return null
-    return visiblePeers[Math.max(0, Math.min(peerIndex, visiblePeers.length - 1))]
+    return focusSection === "peers" && peerIndex >= 0 ? visiblePeers[peerIndex] : null
+  }
+
+  function toggleNetworkDetails(network) {
+    if (!network || !network.id) return
+    expandedNetworkId = expandedNetworkId === network.id ? "" : network.id
+    if (expandedNetworkId) Qt.callLater(root.scrollSelectedIntoView)
   }
 
   function selectedNetwork() {
@@ -144,13 +150,14 @@ Panel {
     return visibleNetworks[Math.max(0, Math.min(networkIndex, visibleNetworks.length - 1))]
   }
 
-  // Sections collapse when empty, so the cursor is kept on a section that is
-  // actually on screen before and after every move.
+  // Keep peer focus during temporary gaps so Enter cannot toggle a network
+  // or the connection while the selected peer is missing.
   function ensureCursor() {
-    if (peerIndex >= visiblePeers.length) peerIndex = Math.max(0, visiblePeers.length - 1)
     if (networkIndex >= visibleNetworks.length) networkIndex = Math.max(0, visibleNetworks.length - 1)
-    if (focusSection === "peers" && visiblePeers.length === 0) focusSection = hasNetworks ? "networks" : "header"
-    if (focusSection === "networks" && !hasNetworks) focusSection = visiblePeers.length > 0 ? "peers" : "header"
+    if (focusSection === "networks" && !hasNetworks) {
+      if (visiblePeers.length) setPeerCursor(0)
+      else focusSection = "header"
+    }
     if (focusSection === "state" && stateActionLabel === "") focusSection = "header"
   }
 
@@ -163,12 +170,12 @@ Panel {
       if (delta > 0) {
         if (hasStateAction) focusSection = "state"
         else if (hasNetworks) { focusSection = "networks"; networkIndex = 0 }
-        else if (visiblePeers.length > 0) { focusSection = "peers"; peerIndex = 0 }
+        else if (visiblePeers.length > 0) setPeerCursor(0)
       }
     } else if (focusSection === "state") {
       if (delta < 0) focusSection = "header"
       else if (hasNetworks) { focusSection = "networks"; networkIndex = 0 }
-      else if (visiblePeers.length > 0) { focusSection = "peers"; peerIndex = 0 }
+      else if (visiblePeers.length > 0) setPeerCursor(0)
     } else if (focusSection === "networks") {
       if (delta < 0) {
         if (networkIndex <= 0) focusSection = hasStateAction ? "state" : "header"
@@ -176,17 +183,16 @@ Panel {
       } else if (networkIndex < visibleNetworks.length - 1) {
         networkIndex++
       } else if (visiblePeers.length > 0) {
-        focusSection = "peers"
-        peerIndex = 0
+        setPeerCursor(0)
       }
     } else if (focusSection === "peers") {
       if (delta < 0) {
         if (peerIndex <= 0) {
           if (hasNetworks) { focusSection = "networks"; networkIndex = visibleNetworks.length - 1 }
           else focusSection = hasStateAction ? "state" : "header"
-        } else peerIndex--
+        } else setPeerCursor(peerIndex - 1)
       } else if (peerIndex < visiblePeers.length - 1) {
-        peerIndex++
+        setPeerCursor(peerIndex + 1)
       }
     }
     ensureCursor()
@@ -204,7 +210,7 @@ Panel {
   function setPeerCursor(index) {
     cursorActive = true
     focusSection = "peers"
-    peerIndex = index
+    selectedPeerKey = Model.favoriteKey(visiblePeers[index])
   }
 
   function setNetworkCursor(index) {
@@ -220,7 +226,7 @@ Panel {
       var point = item.mapToItem(panelFlick.contentItem, 0, 0)
       var top = point.y
       var bottom = top + item.height
-      if (top < panelFlick.contentY) panelFlick.contentY = Math.max(0, top)
+      if (top < panelFlick.contentY || item.height > panelFlick.height) panelFlick.contentY = Math.max(0, top)
       else if (bottom > panelFlick.contentY + panelFlick.height)
         panelFlick.contentY = Math.max(0, Math.min(panelFlick.contentHeight - panelFlick.height, bottom - panelFlick.height))
     })
@@ -311,7 +317,8 @@ Panel {
     searchQuery = ""
     searchActive = false
     expandedPeerKey = ""
-    peerIndex = 0
+    expandedNetworkId = ""
+    selectedPeerKey = ""
     networkIndex = 0
     relaysExpanded = false
     panelFlick.contentY = 0
@@ -321,21 +328,9 @@ Panel {
     if (showNetworks) netbird.refreshNetworks()
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
-  onVisiblePeersChanged: {
-    // Pinning a peer or receiving a status update can reorder the entire list.
-    var key = Model.favoriteKey(previousPeers[peerIndex])
-    previousPeers = visiblePeers
-    if (key && focusSection === "peers") {
-      for (let i = 0; i < visiblePeers.length; i++) {
-        if (Model.favoriteKey(visiblePeers[i]) !== key) continue
-        if (peerIndex !== i) {
-          peerIndex = i
-          Qt.callLater(root.scrollSelectedIntoView)
-        }
-        break
-      }
-    }
-    ensureCursor()
+  onPeerIndexChanged: {
+    if (opened && focusSection === "peers" && peerIndex >= 0)
+      Qt.callLater(root.scrollSelectedIntoView)
   }
   onVisibleNetworksChanged: ensureCursor()
 
@@ -442,7 +437,10 @@ Panel {
         else if ((t === "w" || t === "W") && root.focusSection === "networks")
           netbird.toggleNetwork(root.selectedNetwork())
         else if (t === "e" || t === "E") root.relaysExpanded = !root.relaysExpanded
-        else if (t === "d" || t === "D") root.toggleDetails(root.selectedPeer())
+        else if (t === "d" || t === "D") {
+          if (root.focusSection === "networks") root.toggleNetworkDetails(root.selectedNetwork())
+          else root.toggleDetails(root.selectedPeer())
+        }
         else if (t === "f" && root.focusSection === "peers") root.toggleFavorite(root.selectedPeer())
         else if (t === "g") root.focusPeers()
         else if (t === "F") root.applyFilter("Favorites")
@@ -931,20 +929,14 @@ Panel {
               text: root.searchQuery
               onTextChanged: {
                 root.searchQuery = text
-                root.peerIndex = 0
+                if (root.focusSection === "peers") root.setPeerCursor(0)
               }
               Keys.onPressed: function(event) {
                 if (event.key === Qt.Key_Escape) {
                   root.closeSearch(true)
                   event.accepted = true
-                } else if (event.key === Qt.Key_Down) {
-                  root.focusSection = "peers"
-                  root.cursorActive = true
-                  root.closeSearch(false)
-                  event.accepted = true
-                } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                  root.focusSection = "peers"
-                  root.cursorActive = true
+                } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                  root.setPeerCursor(0)
                   root.closeSearch(false)
                   event.accepted = true
                 }
@@ -1092,65 +1084,146 @@ Panel {
 
     hasCursor: root.cursorActive && root.focusSection === "networks" && root.networkIndex === rowIndex
     foreground: root.foreground
-    implicitHeight: Math.max(networkContent.implicitHeight, networkSwitch.implicitHeight) + Style.spacing.rowPaddingX
+    readonly property bool expanded: network && network.id !== "" && root.expandedNetworkId === network.id
+    implicitHeight: networkBody.implicitHeight
 
-    MouseArea {
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onEntered: root.setNetworkCursor(networkRow.rowIndex)
-      onClicked: netbird.toggleNetwork(networkRow.network)
-    }
+    Column {
+      id: networkBody
+      width: parent.width
+      spacing: Style.space(4)
 
-    RowLayout {
-      anchors.fill: parent
-      anchors.leftMargin: Style.space(10)
-      anchors.rightMargin: Style.space(8)
-      spacing: Style.space(8)
+      // Only the header toggles the route. Reading or copying details is passive.
+      Item {
+        width: parent.width
+        implicitHeight: Math.max(networkContent.implicitHeight, networkSwitch.implicitHeight,
+          networkChevron.implicitHeight) + Style.spacing.rowPaddingX
 
-      Text {
-        textFormat: Text.PlainText
-        text: networkRow.network && networkRow.network.domains.length > 0 ? "󰇗" : "󰩠"
-        color: networkRow.network && networkRow.network.selected ? root.foreground : root.dim
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.icon
-        Layout.alignment: Qt.AlignVCenter
+        MouseArea {
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onPositionChanged: if (containsMouse) root.setNetworkCursor(networkRow.rowIndex)
+          onClicked: {
+            root.setNetworkCursor(networkRow.rowIndex)
+            netbird.toggleNetwork(networkRow.network)
+          }
+        }
+
+        RowLayout {
+          anchors.fill: parent
+          anchors.leftMargin: Style.space(10)
+          anchors.rightMargin: Style.space(8)
+          spacing: Style.space(8)
+
+          Text {
+            textFormat: Text.PlainText
+            text: networkRow.network && networkRow.network.domains.length > 0 ? "󰇗" : "󰩠"
+            color: networkRow.network && networkRow.network.selected ? root.foreground : root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.icon
+            Layout.alignment: Qt.AlignVCenter
+          }
+
+          ColumnLayout {
+            id: networkContent
+            Layout.fillWidth: true
+            spacing: Style.space(1)
+            Text {
+              textFormat: Text.PlainText
+              Layout.fillWidth: true
+              text: networkRow.network ? networkRow.network.id : ""
+              color: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+              elide: Text.ElideRight
+            }
+            Text {
+              textFormat: Text.PlainText
+              Layout.fillWidth: true
+              visible: text !== ""
+              text: Model.networkSubtitle(networkRow.network)
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+              elide: Text.ElideRight
+            }
+          }
+
+          PanelActionButton {
+            id: networkChevron
+            iconText: networkRow.expanded ? "󰅃" : "󰅀"
+            tooltipText: networkRow.expanded ? "Hide network details  (d)" : "Show network details  (d)"
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+            onClicked: {
+              root.setNetworkCursor(networkRow.rowIndex)
+              root.toggleNetworkDetails(networkRow.network)
+            }
+          }
+
+          NetbirdSwitch {
+            id: networkSwitch
+            Layout.alignment: Qt.AlignVCenter
+            // The row owns the click, so the switch is display-only here.
+            interactive: false
+            checked: networkRow.network ? networkRow.network.selected : false
+            busy: networkRow.pending
+            foreground: root.foreground
+            trackHeight: Math.max(18, Math.round(Style.spacing.controlHeight * 0.45))
+          }
+        }
       }
 
-      ColumnLayout {
-        id: networkContent
-        Layout.fillWidth: true
-        spacing: Style.space(1)
-        Text {
-          textFormat: Text.PlainText
-          Layout.fillWidth: true
-          text: networkRow.network ? networkRow.network.id : ""
-          color: root.foreground
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.body
-          elide: Text.ElideRight
-        }
-        Text {
-          textFormat: Text.PlainText
-          Layout.fillWidth: true
-          visible: text !== ""
-          text: Model.networkSubtitle(networkRow.network)
-          color: root.dim
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
-          elide: Text.ElideRight
-        }
-      }
+      Column {
+        visible: networkRow.expanded
+        width: parent.width - Style.space(20)
+        x: Style.space(10)
+        spacing: Style.space(4)
 
-      NetbirdSwitch {
-        id: networkSwitch
-        Layout.alignment: Qt.AlignVCenter
-        // The row owns the click, so the switch is display-only here.
-        interactive: false
-        checked: networkRow.network ? networkRow.network.selected : false
-        busy: networkRow.pending
-        foreground: root.foreground
-        trackHeight: Math.max(18, Math.round(Style.spacing.controlHeight * 0.45))
+        PanelSeparator { foreground: root.foreground }
+        DetailRow {
+          label: "Status"
+          value: networkRow.network ? networkRow.network.status : ""
+        }
+
+        Repeater {
+          model: networkRow.expanded ? Model.networkAddresses(networkRow.network) : []
+          Column {
+            required property var modelData
+            width: parent.width
+            spacing: Style.space(2)
+            Text {
+              textFormat: Text.PlainText
+              visible: text !== ""
+              width: parent.width
+              text: modelData.label
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+              wrapMode: Text.WrapAnywhere
+            }
+            RowLayout {
+              width: parent.width
+              Text {
+                textFormat: Text.PlainText
+                Layout.fillWidth: true
+                text: modelData.address || "No resolved IPs reported"
+                color: root.foreground
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+                wrapMode: Text.WrapAnywhere
+              }
+              PanelActionButton {
+                visible: modelData.address !== ""
+                iconText: "󰆏"
+                tooltipText: networkRow.network.range ? "Copy CIDR" : "Copy resolved IP"
+                foreground: root.foreground
+                fontFamily: root.fontFamily
+                onClicked: netbird.copy(modelData.address)
+              }
+            }
+          }
+        }
       }
     }
   }
@@ -1171,8 +1244,12 @@ Panel {
       acceptedButtons: Qt.LeftButton
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
-      onEntered: root.setPeerCursor(peerRow.rowIndex)
-      onClicked: netbird.copyPeerIp(peerRow.peer)
+      // Rebuilt delegates can appear under a stationary pointer during refresh.
+      onPositionChanged: if (containsMouse) root.setPeerCursor(peerRow.rowIndex)
+      onClicked: {
+        root.setPeerCursor(peerRow.rowIndex)
+        netbird.copyPeerIp(peerRow.peer)
+      }
     }
 
     Column {
@@ -1349,7 +1426,7 @@ Panel {
     }
   }
 
-  // Label/value pair used inside the expanded peer detail block.
+  // Label/value pair used inside the expanded network and peer detail blocks.
   component DetailRow: RowLayout {
     id: detailRow
     property string label: ""

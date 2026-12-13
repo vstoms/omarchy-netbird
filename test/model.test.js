@@ -3,6 +3,15 @@ const fs = require("fs")
 const path = require("path")
 const Model = require("../Model.js")
 
+// The five-minute retry limit must never shorten the configured interval.
+for (const seconds of [5, 30, 299, 300, 301, 900, 3600]) {
+  assert.strictEqual(Model.pollIntervalSec(seconds, 0), seconds)
+  assert.strictEqual(Model.pollIntervalSec(seconds, 6), Math.max(seconds, 300))
+}
+assert.deepStrictEqual([0, 1, 2, 3, 4, 0].map(n => Model.pollIntervalSec(30, n)),
+  [30, 60, 120, 240, 300, 30])
+assert.strictEqual(Model.pollIntervalSec(3600, 1), 3600)
+
 function directProperties(source, declarationPattern) {
   const lines = source.split("\n")
   const declarations = []
@@ -207,7 +216,29 @@ assert.deepStrictEqual(filtered("Direct"), [direct])
 assert.deepStrictEqual(filtered("Direct", true), [])
 assert.deepStrictEqual(filtered("Relayed", true, "nas"), [detailed])
 assert.deepStrictEqual(filtered("Relayed", true, "off"), [])
+assert.deepStrictEqual(filtered("All", false, "Connected"), [detailed, direct])
+assert.deepStrictEqual(filtered("Offline", false, "connected"), [])
+assert.deepStrictEqual(filtered("All", true, "  NAS   CONNECTED "), [detailed])
+assert.deepStrictEqual(filtered("All", true, "disconnected"), [offline])
+assert.deepStrictEqual(filtered("All", false, "connecting"), [connectingPeer])
+const idlePeer = Model.normalizePeer({ fqdn: "connected-lab.example.net", status: "Idle" })
+assert.strictEqual(Model.matchesPeerQuery(idlePeer, "connected"), false)
+assert.strictEqual(Model.matchesPeerQuery(idlePeer, "idle connected-lab"), true)
+assert.deepStrictEqual(Model.filterPeers([...mixed, idlePeer], "offline", true), [offline, idlePeer])
 assert.deepStrictEqual(Model.filterPeers(mixed, "", true, "All", [], true), [])
+
+// A refreshed row can move, change name and IP, vanish, or return. A different
+// machine taking its old name and position must never inherit the selection.
+const selectedKey = Model.favoriteKey(detailed)
+const replacement = Model.normalizePeer({ fqdn: detailed.fqdn, publicKey: "OTHER" })
+assert.strictEqual(Model.peerIndexForKey([direct, detailed], selectedKey), 1)
+assert.strictEqual(Model.peerIndexForKey([renamed, replacement], selectedKey), 0)
+assert.strictEqual(Model.peerIndexForKey([direct, replacement], selectedKey), -1)
+assert.strictEqual(Model.peerIndexForKey([], selectedKey), -1)
+assert.strictEqual(Model.peerIndexForKey([replacement, direct, renamed], selectedKey), 2)
+assert.strictEqual(Model.peerIndexForKey(filtered("All"), Model.favoriteKey(direct)), 2)
+assert.strictEqual(Model.peerIndexForKey(filtered("Offline"), selectedKey), -1)
+assert.strictEqual(Model.peerIndexForKey([neverShook], ""), -1)
 
 // Relays: unavailable ones sort first so failures are visible without scrolling.
 assert.strictEqual(parsed.relayTotal, 3)
@@ -347,6 +378,27 @@ assert.strictEqual(Model.selectedNetworkCount(networks.networks), 2)
 assert.strictEqual(Model.networkSubtitle(networks.networks[0]), "10.0.0.172/32")
 assert.strictEqual(Model.networkSubtitle(networks.networks[1]), "example.com, www.example.com")
 
+assert.deepStrictEqual(Model.networkAddresses(networks.networks[0]), [
+  { label: "CIDR", address: "10.0.0.172/32" }
+])
+assert.deepStrictEqual(Model.networkAddresses(networks.networks[1]), [
+  { label: "example.com", address: "93.184.216.34" },
+  { label: "", address: "93.184.216.35" },
+  { label: "www.example.com", address: "" }
+])
+assert.deepStrictEqual(Model.networkAddresses(networks.networks[2]), [
+  { label: "lab.example.com", address: "" }
+])
+const wildcard = Model.parseNetworks([
+  "Available Networks:", "- ID: Sites", "Domains: *.example.org",
+  "Resolved IPs:", "[app.example.org]: 2001:db8::1", "[app.example.org]: 192.0.2.5"
+].join("\n")).networks[0]
+assert.deepStrictEqual(Model.networkAddresses(wildcard), [
+  { label: "*.example.org", address: "" },
+  { label: "app.example.org", address: "2001:db8::1" },
+  { label: "", address: "192.0.2.5" }
+])
+assert.deepStrictEqual(wildcard.domains, ["*.example.org"])
 assert.deepStrictEqual(Model.parseNetworks("No networks available.").networks, [])
 assert.deepStrictEqual(Model.parseNetworks("").networks, [])
 assert.strictEqual(Model.parseNetworks("Error: failed to list network: rpc error").ok, false)

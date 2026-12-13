@@ -9,9 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Expand networks to inspect route status and copy CIDRs or resolved IPs by domain.
 - Pin favorite peers and combine favorites with connection filters and search.
 - Show the client-wide quantum-resistance mode (Off, Permissive, or Strict)
   and active mechanism (ML-KEM or Rosenpass) in the main status section.
+
+### Fixed
+
+- Keep keyboard selection on the same peer across refreshes and suspend peer shortcuts while it is missing.
+- Honor refresh intervals up to one hour, even when the daemon is unreachable.
+- Searching for `connected` no longer returns disconnected peers.
 
 ## [2.0.1] - 2026-08-15
 

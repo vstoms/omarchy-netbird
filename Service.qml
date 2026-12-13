@@ -68,10 +68,7 @@ Item {
   readonly property bool needsLogin: Model.needsLoginState(connState)
   readonly property bool daemonDown: connState === "daemonDown"
   readonly property int refreshIntervalSec: intSetting("refreshIntervalSec", 30, 5, 3600)
-  // Back off exponentially while the daemon is unreachable (capped at 5
-  // minutes) so a stopped service costs one probe every few minutes instead
-  // of a stuck process every 30 seconds.
-  readonly property int effectiveIntervalSec: Math.min(300, refreshIntervalSec * Math.pow(2, Math.min(failureStreak, 4)))
+  readonly property int effectiveIntervalSec: Model.pollIntervalSec(refreshIntervalSec, failureStreak)
   readonly property bool busy: whichProcess.running || statusProcess.running || actionProcess.running || loginProcess.running
   readonly property bool relaysDegraded: relayTotal > 0 && relayAvailable < relayTotal
   readonly property int networksSelected: Model.selectedNetworkCount(networks)

@@ -89,7 +89,7 @@ With the panel open:
 - `f`: star or unstar the highlighted peer
 - `Shift+F`: toggle favorites only
 - `1`–`5`: select a visible peer filter from left to right
-- `d`: show or hide details for the selected peer
+- `d`: show or hide details for the highlighted network or peer
 - `/`: search peers (`esc` clears and leaves the field)
 - `e`: expand or collapse the relay list
 - `c`: copy selected peer IP
@@ -143,7 +143,7 @@ The daemon reports `Idle`, `Connecting`, `Connected`, `NeedsLogin`, `LoginFailed
 
 The plugin never runs privileged commands itself; starting the service is left to you.
 
-When the daemon socket is unavailable, `netbird status` does not fail — it retries the socket indefinitely. Status calls are therefore bounded with `timeout`, and the poll interval backs off exponentially (up to five minutes) while the daemon stays unreachable, so a stopped service costs one short probe every few minutes.
+When the daemon socket is unavailable, `netbird status` retries indefinitely. The plugin limits each call with `timeout` and doubles the polling interval after each failed probe until it reaches five minutes. Configured intervals of five minutes or longer stay unchanged. A successful probe restores the configured interval.
 
 If the CLI and daemon report different versions, the panel says so; that mismatch is a common cause of odd behaviour after an update.
 
@@ -175,11 +175,13 @@ Routes          10.0.0.24/32, 10.0.0.37/32
 
 The ICE candidate pair is what answers "why is this peer relayed instead of direct?" — a `TURN relay` candidate on either side means direct traversal failed. All of it comes from the status call the plugin already makes; no extra commands are run.
 
-Search (`/`) matches peer names, FQDNs, IP addresses, connection types, and advertised subnets, so searching `10.0.0.24` finds the peer that routes it. Multiple terms must all match.
+Search (`/`) matches peer names, FQDNs, IP addresses, connection types, and advertised subnets, so searching `10.0.0.24` finds the peer that routes it. Use `connected`, `connecting`, `idle`, or `disconnected` to match an exact status. `offline` includes both idle and disconnected peers. Multiple terms must all match, so `nas connected` finds only connected peers matching `nas`.
 
 ## Networks
 
 The panel lists the networks and resources this peer may route through, mirroring `netbird networks list`. Toggling a row appends to or removes from the current selection (`netbird networks select -a <id>` / `netbird networks deselect <id>`), and the header buttons map to `select all` / `deselect all`.
+
+Click a network’s chevron or press `d` on the highlighted row to inspect its selection status and copy its CIDR or individual resolved IPs. Domain resources group addresses by hostname and show when NetBird reports no addresses. Expanding details uses the existing network list and leaves the route selection unchanged.
 
 Relay reachability comes from the same `netbird status --json` call as everything else. The count turns red when any relay is unavailable; expand it to see which one and why.
 

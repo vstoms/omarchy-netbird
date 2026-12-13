@@ -1,3 +1,9 @@
+// Backoff can only slow polling. Longer user intervals already exceed the retry cap.
+function pollIntervalSec(baseSec, failureStreak) {
+  if (failureStreak <= 0 || baseSec >= 300) return baseSec
+  return Math.min(300, baseSec * Math.pow(2, failureStreak))
+}
+
 function stripCidr(value) {
   return String(value || "").split("/")[0]
 }
@@ -388,6 +394,29 @@ function networkSubtitle(network) {
   return ""
 }
 
+// Include configured domains without answers as well as concrete hosts
+// reported under wildcard resources. Keep each address with its DNS name.
+function networkAddresses(network) {
+  var rows = []
+  if (!network) return rows
+  if (network.range) rows.push({ label: "CIDR", address: network.range })
+  var domains = network.domains.slice()
+  var answers = Object.create(null)
+  for (var i = 0; i < network.resolvedIps.length; i++) {
+    var entry = network.resolvedIps[i]
+    if (domains.indexOf(entry.domain) === -1) domains.push(entry.domain)
+    answers[entry.domain] = (answers[entry.domain] || []).concat(entry.ips)
+  }
+  for (var j = 0; j < domains.length; j++) {
+    var domain = domains[j]
+    var ips = answers[domain] || []
+    if (!ips.length) rows.push({ label: domain, address: "" })
+    for (var k = 0; k < ips.length; k++)
+      rows.push({ label: k === 0 ? domain : "", address: ips[k] })
+  }
+  return rows
+}
+
 function selectedNetworkCount(networks) {
   var list = Array.isArray(networks) ? networks : []
   var count = 0
@@ -475,17 +504,32 @@ function matchesPeerQuery(peer, query) {
     peer.fqdn,
     peer.ip,
     peer.connectionType,
-    peer.status,
     Array.isArray(peer.networks) ? peer.networks.join(" ") : ""
   ].join(" ").toLowerCase()
   var terms = text.split(/\s+/)
-  for (var i = 0; i < terms.length; i++)
-    if (terms[i] !== "" && haystack.indexOf(terms[i]) === -1) return false
+  for (var i = 0; i < terms.length; i++) {
+    var term = terms[i]
+    // Status words are exact filters: "disconnected" contains "connected".
+    if (term === "offline") {
+      if (!matchesPeerFilter(peer, "Offline")) return false
+    } else if (term === "connected" || term === "connecting" || term === "disconnected" || term === "idle") {
+      if (String(peer.status || "").toLowerCase() !== term) return false
+    } else if (haystack.indexOf(term) === -1) return false
+  }
   return true
 }
 
 function favoriteKey(peer) {
   return peer ? peer.publicKey || peer.key || "" : ""
+}
+
+// A refresh replaces peer objects and may reorder or remove rows. Never
+// substitute the peer that happens to occupy the old cursor position.
+function peerIndexForKey(peers, key) {
+  if (!key) return -1
+  for (var i = 0; i < peers.length; i++)
+    if (favoriteKey(peers[i]) === key) return i
+  return -1
 }
 
 function toggleFavorite(keys, peer) {
@@ -524,6 +568,7 @@ function filterPeers(peers, query, includeDisconnected, filter, favorites, favor
 
 if (typeof module !== "undefined") {
   module.exports = {
+    pollIntervalSec: pollIntervalSec,
     stripCidr: stripCidr,
     hostname: hostname,
     connectedStatus: connectedStatus,
@@ -546,12 +591,14 @@ if (typeof module !== "undefined") {
     connectionSummary: connectionSummary,
     matchesPeerQuery: matchesPeerQuery,
     favoriteKey: favoriteKey,
+    peerIndexForKey: peerIndexForKey,
     toggleFavorite: toggleFavorite,
     filterPeers: filterPeers,
     relayName: relayName,
     normalizeRelays: normalizeRelays,
     parseNetworks: parseNetworks,
     networkSubtitle: networkSubtitle,
+    networkAddresses: networkAddresses,
     selectedNetworkCount: selectedNetworkCount
   }
 }
