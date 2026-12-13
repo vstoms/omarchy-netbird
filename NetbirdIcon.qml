@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 import qs.Commons
+import qs.Commons as Commons
 
 // The NetBird mark, drawn as vector paths rather than loaded from the brand
 // SVG, so it can be painted in the bar's foreground colour like every other
@@ -17,9 +18,9 @@ Item {
   property real iconSize: Style.font.icon
   // Fill for monochrome mode. Callers pass the bar or panel foreground, or an
   // urgent tint when the connection is degraded.
-  property color color: Color.foreground
+  property color color: Commons.Color.foreground
   property bool monochrome: true
-  property color slashColor: Color.foreground
+  property color slashColor: Commons.Color.foreground
   property bool crossed: false
 
   // The artwork's viewBox: "0.015 36.7 512 405.4". The origin offset matters —
